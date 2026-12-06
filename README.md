@@ -46,6 +46,14 @@ jobs:
 | `fleet-url`, `fleet-token` | | push the run and its leverage plan to a pqdoctor fleet (pass the ingest token as a secret); both are needed |
 | `owners` | | an `owners.toml` mapping hosts to teams, sent with the fleet push |
 | `github-token` | `${{ github.token }}` | the token for the pull request comment |
+| `converge` | | the convergence gate: a run's data, one per line, `HOP=FILE` or `FILE` (pcap, pcapng, or the pqdoctor proxy's flow log); `hosts` isn't needed with it. Needs a pqdoctor with `converge` (0.7.0, not released yet) |
+| `converge-t0` | first TLS flow | when post-quantum was turned on: RFC 3339, Unix seconds or `+SECS` |
+| `converge-proof`, `converge-jwks` | | instead of (or as well as) the data: a signed proof from `pqdoctor converge certify` and the issuer's `jwks.json`; checked offline, and with `converge` every number is recomputed |
+| `converge-by` | | rule: converged within this long after T₀ (`90s`, `5m`, `1h`) |
+| `converge-at`, `converge-weight` | `100`, `connection` | for `converge-by`: the share (50, 99, 100) and the weighting (connection, byte, request) |
+| `converge-max-exposure` | | rule: at most this much classical traffic after T₀ (`0`, `500kB`, `10MB`) |
+| `converge-max-refused` | | rule: at most this many refused handshakes |
+| `converge-hops`, `converge-args` | | only these hops (comma-separated); more `converge check` options (`--port 8443`) |
 
 ## Outputs
 
@@ -57,6 +65,8 @@ jobs:
 | `report` | path to a JSON file with every host's report |
 | `results` | path to the scan records (JSONL), for `pqdoctor diff`, `plan`, `tickets` or `push` |
 | `sarif` | path to the SARIF file (empty when only SSH hosts were checked) |
+| `converge` | the convergence gate: `pass`, `fail`, or empty when it didn't run |
+| `converge-report` | path to the gate's JSON (every rule on every hop, and the proof's check) |
 
 ## How it runs
 
@@ -64,6 +74,7 @@ jobs:
 - **The job summary** has a table of every host (key exchange, result, cause) and the fixes for the ones that aren't post-quantum. Failing hosts are annotated as errors, unreachable ones as warnings.
 - **A `mixed` host** answers post-quantum on some connections and not on others (often a provider mid-rollout). The summary says so. For `fail-on` it counts as not post-quantum.
 - **Regressions:** the last run's TLS records are kept in the Actions cache (one entry per repository and `hosts-file`). `pqdoctor diff` compares like for like, and every regression is annotated. Only `fail-on: regression` fails the job on them. SSH hosts aren't compared.
+- **Convergence gate:** with `converge` or `converge-proof`, `pqdoctor converge check ... --json` runs after the host checks; its table goes in the summary (and the comment), each missed rule is an error annotation, and a miss, or a proof that doesn't verify, fails the job.
 - **Fleet:** with `fleet-url` and `fleet-token`, the TLS records are pushed with `pqdoctor push --with-plan`, with source `action:<owner>/<repo>`. A failed push is a warning, not a failure.
 
 ## Where pqdoctor comes from

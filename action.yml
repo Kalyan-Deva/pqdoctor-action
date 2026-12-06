@@ -54,6 +54,50 @@ inputs:
     description: An owners.toml mapping hosts to teams, for the fleet push.
     required: false
     default: ""
+  converge:
+    description: "Convergence gate: the run's data, one per line, HOP=FILE or FILE (pcap, pcapng, or the pqdoctor proxy's flow log). Runs `pqdoctor converge check` with the rules below; fails the job when a hop misses one. `hosts` isn't needed with it. Needs a pqdoctor with `converge` (0.7.0, not released yet)."
+    required: false
+    default: ""
+  converge-t0:
+    description: "When post-quantum was turned on: 2026-12-05T10:00:00Z, Unix seconds or +SECS from the data's start (default: the first TLS flow)."
+    required: false
+    default: ""
+  converge-proof:
+    description: "Instead of the data: a signed convergence proof (`pqdoctor converge certify`), checked offline against `converge-jwks`. With `converge` too, every number is recomputed from the data."
+    required: false
+    default: ""
+  converge-jwks:
+    description: The proof issuer's jwks.json (from `pqdoctor identity-bridge keygen`).
+    required: false
+    default: ""
+  converge-by:
+    description: "Rule: converged within this long after T₀, e.g. 90s, 5m, 1h."
+    required: false
+    default: ""
+  converge-at:
+    description: "The share that must be post-quantum for `converge-by`: 50, 99 or 100 (default)."
+    required: false
+    default: "100"
+  converge-weight:
+    description: "Weighted by connection (default), byte or request (requests need the proxy's flow log)."
+    required: false
+    default: connection
+  converge-max-exposure:
+    description: "Rule: at most this much classical traffic after T₀, e.g. 0, 500kB, 10MB."
+    required: false
+    default: ""
+  converge-max-refused:
+    description: "Rule: at most this many refused handshakes."
+    required: false
+    default: ""
+  converge-hops:
+    description: Only these hops, comma-separated (default every hop).
+    required: false
+    default: ""
+  converge-args:
+    description: "More `pqdoctor converge check` options, e.g. `--port 8443 --until +600`."
+    required: false
+    default: ""
   github-token:
     description: Token for the pull request comment.
     required: false
@@ -78,6 +122,12 @@ outputs:
   sarif:
     description: Path to the SARIF file.
     value: ${{ steps.check.outputs.sarif }}
+  converge:
+    description: "The convergence gate: pass, fail, or empty when it didn't run."
+    value: ${{ steps.check.outputs.converge }}
+  converge-report:
+    description: Path to the gate's JSON (every rule on every hop, and the proof's check).
+    value: ${{ steps.check.outputs.converge-report }}
 
 runs:
   using: composite
@@ -107,6 +157,17 @@ runs:
         INPUT_BASELINE: ${{ runner.temp }}/pqdoctor-baseline.jsonl
         INPUT_FLEET_URL: ${{ inputs.fleet-url }}
         INPUT_OWNERS: ${{ inputs.owners }}
+        INPUT_CONVERGE: ${{ inputs.converge }}
+        INPUT_CONVERGE_T0: ${{ inputs.converge-t0 }}
+        INPUT_CONVERGE_PROOF: ${{ inputs.converge-proof }}
+        INPUT_CONVERGE_JWKS: ${{ inputs.converge-jwks }}
+        INPUT_CONVERGE_BY: ${{ inputs.converge-by }}
+        INPUT_CONVERGE_AT: ${{ inputs.converge-at }}
+        INPUT_CONVERGE_WEIGHT: ${{ inputs.converge-weight }}
+        INPUT_CONVERGE_MAX_EXPOSURE: ${{ inputs.converge-max-exposure }}
+        INPUT_CONVERGE_MAX_REFUSED: ${{ inputs.converge-max-refused }}
+        INPUT_CONVERGE_HOPS: ${{ inputs.converge-hops }}
+        INPUT_CONVERGE_ARGS: ${{ inputs.converge-args }}
         FLEET_TOKEN: ${{ inputs.fleet-token }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         PQDOCTOR: ${{ steps.release.outputs.bin }}

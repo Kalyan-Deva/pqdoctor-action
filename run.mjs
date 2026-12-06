@@ -140,6 +140,48 @@ async function comment(body) {
   if (!res.ok) console.log(`::warning::Couldn't comment on the pull request (${res.status}). Does the job have pull-requests: write?`);
 }
 
+/** `pqdoctor converge check` arguments from the converge-* inputs (null: the gate isn't asked for). */
+export function convergeArgs(env) {
+  const v = (k) => (env[`INPUT_CONVERGE${k}`] ?? "").trim();
+  const sources = v("").split(/\r?\n/).map((l) => l.replace(/#.*$/, "").trim()).filter(Boolean);
+  if (!sources.length && !v("_PROOF")) return null;
+  if (v("_PROOF") && !v("_JWKS")) throw new Error("converge-proof needs converge-jwks (the issuer's jwks.json).");
+  if (!v("_BY") && !v("_MAX_EXPOSURE") && !v("_MAX_REFUSED")) throw new Error("The convergence gate needs a rule: converge-by, converge-max-exposure or converge-max-refused.");
+  const opt = (flag, k) => (v(k) ? [flag, v(k)] : []);
+  const args = ["converge", "check", ...sources, ...opt("--proof", "_PROOF"), ...opt("--jwks", "_JWKS"), ...opt("--t0", "_T0"), ...opt("--converge-by", "_BY"), ...opt("--max-exposure", "_MAX_EXPOSURE"), ...opt("--max-refused", "_MAX_REFUSED")];
+  if (v("_BY")) args.push("--at", v("_AT") || "100", "--by", v("_WEIGHT") || "connection");
+  for (const h of v("_HOPS").split(",").map((x) => x.trim()).filter(Boolean)) args.push("--hop", h);
+  if (v("_ARGS")) args.push(...v("_ARGS").split(/\s+/));
+  return [...args, "--json"];
+}
+
+/** The gate's result (`converge check --json` and its exit code) as a summary section and error lines. */
+export function convergeSummary(code, stdout, stderr) {
+  let r = null;
+  try {
+    r = JSON.parse(stdout);
+  } catch {
+    r = null;
+  }
+  if (!r) {
+    const why = (stderr || stdout || "").trim() || `exit ${code}`;
+    return { pass: false, md: "### pqdoctor converge: couldn't run\n\n```\n" + why + "\n```", errors: [`converge check: ${why.split("\n")[0]}`] };
+  }
+  const checks = r.checks ?? [];
+  const failed = checks.filter((c) => !c.ok);
+  const lines = [`### pqdoctor converge: ${r.pass ? "pass" : "fail"} (${checks.length - failed.length} of ${checks.length} checks)`, ""];
+  const errors = [];
+  if (r.proof) {
+    const p = r.proof;
+    const ok = p.signature && !p.expired && !(p.sourceMismatches ?? []).length && !(p.mismatches ?? []).length;
+    lines.push(`Signed proof: ${p.signature ? "ML-DSA signature valid" : `signature INVALID (${p.problem ?? "doesn't verify"})`}${p.expired ? ", **expired**" : ""}${p.rederived ? (ok ? ", every number recomputed from the data" : ", **doesn't match the data**") : ""}.`, "");
+    if (!ok) errors.push("The convergence proof doesn't verify: its results aren't used.");
+  }
+  lines.push("| | Hop | Rule | Result |", "|---|---|---|---|", ...checks.map((c) => `| ${c.ok ? "✅" : "❌"} | ${cell(c.hop)} | ${cell(c.rule)} | ${cell(c.detail)} |`));
+  for (const c of failed) errors.push(`${c.hop}: ${c.rule} — ${c.detail}`);
+  return { pass: Boolean(r.pass) && code === 0, md: lines.join("\n"), errors };
+}
+
 const exec = (bin, args, opts = {}) =>
   new Promise((resolve) => {
     execFile(bin, args, { timeout: 1_800_000, maxBuffer: 64 << 20, ...opts }, (err, stdout, stderr) => resolve({ code: err && typeof err.code === "number" ? err.code : err ? 2 : 0, stdout, stderr }));
@@ -153,7 +195,8 @@ async function main() {
   const hosts = parseHosts(text);
   const failOn = process.env.INPUT_FAIL_ON || "not-pq";
   if (!["not-pq", "not-pq-or-unreachable", "regression", "never"].includes(failOn)) throw new Error(`fail-on must be not-pq, not-pq-or-unreachable, regression or never (got ${failOn})`);
-  if (!hosts.length) throw new Error("No hosts given (input `hosts` or `hosts-file`).");
+  const gate = convergeArgs(process.env);
+  if (!hosts.length && !gate) throw new Error("No hosts given (input `hosts` or `hosts-file`), and no convergence gate (`converge` or `converge-proof`).");
   const { tls, ssh } = splitHosts(hosts);
   const results = [];
   const resultsPath = join(tmp, "pqdoctor-results.jsonl");
@@ -196,18 +239,31 @@ async function main() {
     console.log(p.code === 0 ? p.stdout.trim() : `::warning::Couldn't push to the fleet: ${p.stderr.trim()}`);
   }
 
-  let body = summary(results, failOn);
+  let body = hosts.length ? summary(results, failOn) : MARK;
   if (regressed.length) body += `\n\n**Regressed since the last run:** ${regressed.map((h) => `\`${cell(h)}\``).join(", ")}`;
+  // The convergence gate: `pqdoctor converge check` over the run's data or a signed proof.
+  let gatePass = null;
+  const gatePath = join(tmp, "pqdoctor-converge.json");
+  if (gate) {
+    const g = await exec(bin, gate);
+    writeFileSync(gatePath, g.stdout);
+    const s = convergeSummary(g.code, g.stdout, g.stderr);
+    gatePass = s.pass;
+    for (const e of s.errors) console.log(`::error title=Convergence::${e}`);
+    console.log(`Convergence gate: ${s.pass ? "pass" : "fail"}`);
+    body += `\n\n${s.md}`;
+  }
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body + "\n");
   const reportPath = join(tmp, "pqdoctor-report.json");
   writeFileSync(reportPath, JSON.stringify(results.map((r) => ({ host: r.host, state: r.state, report: r.report })), null, 2));
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `pq=${results.filter((r) => r.state === "pq").length}\ntotal=${results.length}\nreport=${reportPath}\nresults=${resultsPath}\nsarif=${tls.length ? sarifPath : ""}\nregressions=${regressed.length}\n`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `pq=${results.filter((r) => r.state === "pq").length}\ntotal=${results.length}\nreport=${reportPath}\nresults=${resultsPath}\nsarif=${tls.length ? sarifPath : ""}\nregressions=${regressed.length}\nconverge=${gatePass === null ? "" : gatePass ? "pass" : "fail"}\nconverge-report=${gatePass === null ? "" : gatePath}\n`);
   if (process.env.INPUT_COMMENT === "true") await comment(body);
   const failed = results.filter((r) => fails(r, failOn));
   if (failed.length || (failOn === "regression" && regressed.length)) {
     console.log(`${failed.length + regressed.length} failed: ${[...failed.map((r) => r.host), ...regressed].join(", ")}`);
     process.exitCode = 1;
   }
+  if (gatePass === false) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop())) {

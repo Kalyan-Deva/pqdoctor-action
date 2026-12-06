@@ -1,7 +1,7 @@
 // node --test action/pqdoctor/run.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fails, fromRecord, outcome, parseHosts, parseJsonl, regressionsFrom, splitHosts, summary } from "./run.mjs";
+import { convergeArgs, convergeSummary, fails, fromRecord, outcome, parseHosts, parseJsonl, regressionsFrom, splitHosts, summary } from "./run.mjs";
 
 test("hosts: newlines, commas, comments, duplicates", () => {
   assert.deepEqual(parseHosts("example.com\n  api.example.com:8443, ssh://git.example.com\n# staging\nexample.com\n\n"), ["example.com", "api.example.com:8443", "ssh://git.example.com"]);
@@ -52,4 +52,29 @@ test("a mixed host (post-quantum on some connections) isn't post-quantum, and sa
   assert.match(m.fix, /not a regression/);
   assert.equal(fails(m, "regression"), false);
   assert.equal(regressionsFrom(JSON.stringify({ regressed: [], mixed: [{ target: "g.example:443" }] })).length, 0);
+});
+
+test("converge inputs become converge check arguments", () => {
+  assert.equal(convergeArgs({}), null);
+  assert.deepEqual(convergeArgs({ INPUT_CONVERGE: "edge=cap.pcap\n# old\nproxy=flows.jsonl", INPUT_CONVERGE_T0: "+30", INPUT_CONVERGE_BY: "5m", INPUT_CONVERGE_AT: "99", INPUT_CONVERGE_WEIGHT: "byte", INPUT_CONVERGE_HOPS: "edge, proxy", INPUT_CONVERGE_ARGS: "--port 8443" }), ["converge", "check", "edge=cap.pcap", "proxy=flows.jsonl", "--t0", "+30", "--converge-by", "5m", "--at", "99", "--by", "byte", "--hop", "edge", "--hop", "proxy", "--port", "8443", "--json"]);
+  assert.deepEqual(convergeArgs({ INPUT_CONVERGE_PROOF: "run.proof", INPUT_CONVERGE_JWKS: "jwks.json", INPUT_CONVERGE_MAX_EXPOSURE: "1MB" }), ["converge", "check", "--proof", "run.proof", "--jwks", "jwks.json", "--max-exposure", "1MB", "--json"]);
+  assert.throws(() => convergeArgs({ INPUT_CONVERGE: "cap.pcap" }), /needs a rule/);
+  assert.throws(() => convergeArgs({ INPUT_CONVERGE_PROOF: "run.proof", INPUT_CONVERGE_BY: "1m" }), /converge-jwks/);
+});
+
+test("the gate's JSON becomes a summary and errors", () => {
+  const pass = convergeSummary(0, JSON.stringify({ pass: true, proof: { signature: true, expired: false, rederived: false, sourceMismatches: [], mismatches: [] }, checks: [{ hop: "edge", rule: "100 % by connection within 20 s", ok: true, detail: "16 s" }] }), "");
+  assert.equal(pass.pass, true);
+  assert.deepEqual(pass.errors, []);
+  assert.match(pass.md, /pass \(1 of 1 checks\)/);
+  assert.match(pass.md, /ML-DSA signature valid/);
+  const miss = convergeSummary(1, JSON.stringify({ pass: false, proof: null, checks: [{ hop: "edge", rule: "at most 500.0 kB classical after T₀", ok: false, detail: "757.0 kB" }] }), "");
+  assert.equal(miss.pass, false);
+  assert.deepEqual(miss.errors, ["edge: at most 500.0 kB classical after T₀ — 757.0 kB"]);
+  const forged = convergeSummary(1, JSON.stringify({ pass: false, proof: { signature: false, problem: "changed after signing", expired: false, sourceMismatches: [], mismatches: [] }, checks: [{ hop: "edge", rule: "r", ok: true, detail: "d" }] }), "");
+  assert.equal(forged.pass, false);
+  assert.match(forged.md, /signature INVALID \(changed after signing\)/);
+  const broken = convergeSummary(64, "", "pqdoctor: unknown command converge\n");
+  assert.equal(broken.pass, false);
+  assert.match(broken.errors[0], /unknown command converge/);
 });

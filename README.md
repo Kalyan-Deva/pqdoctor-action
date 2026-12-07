@@ -2,7 +2,7 @@
 
 Post-quantum TLS checks in CI: which of your hosts negotiate hybrid ML-KEM (X25519MLKEM768), **why the rest don't** — a config change, a TLS library that can't, or a provider's product — with the fix; ML-DSA certificate readiness; SARIF for code scanning; regressions since the last run; and an optional push to a [pqdoctor fleet](https://pqdoctor.com/pqdoctor/guides/enterprise/) dashboard.
 
-Current release: **v1.2.0** (`@v1`), which installs pqdoctor **0.6.0** from npm by default. Tested on `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15` and `windows-2022` runners.
+Current release: **v1.3.0** (`@v1`), which installs pqdoctor **0.6.2** from npm by default. Tested on `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15` and `windows-2022` runners.
 
 ```yaml
 name: post-quantum
@@ -39,14 +39,14 @@ jobs:
 | `fail-on` | `not-pq` | `not-pq`: fail when a host answers but isn't post-quantum. `not-pq-or-unreachable`: unreachable fails too. `regression`: fail only when a host that was post-quantum in the last run isn't now. `never`: report only |
 | `fingerprint` | `true` | for hosts that aren't post-quantum, say why one level down: config, library or provider |
 | `certificates` | `true` | also read each TLS host's certificate chain: does it serve ML-DSA, and would the chain still fit the first flight with ML-DSA (2 more connections a host) |
-| `version` | `0.6.0` | the pqdoctor version to install (`x.y.z`) |
+| `version` | `0.6.2` | the pqdoctor version to install (`x.y.z`) |
 | `install` | `npm` | the prebuilt binary from the [`pqdoctor`](https://www.npmjs.com/package/pqdoctor) npm package (`release` is accepted as the old name) |
 | `upload-sarif` | `false` | upload the SARIF to code scanning (needs `security-events: write`) |
 | `comment` | `false` | on a pull request, one comment with the results, updated on re-runs (needs `pull-requests: write`) |
 | `fleet-url`, `fleet-token` | | push the run and its leverage plan to a pqdoctor fleet (pass the ingest token as a secret); both are needed |
 | `owners` | | an `owners.toml` mapping hosts to teams, sent with the fleet push |
 | `github-token` | `${{ github.token }}` | the token for the pull request comment |
-| `converge` | | the convergence gate: a run's data, one per line, `HOP=FILE` or `FILE` (pcap, pcapng, or the pqdoctor proxy's flow log); `hosts` isn't needed with it. Needs a pqdoctor with `converge` (0.7.0, not released yet) |
+| `converge` | | the convergence gate: a run's data, one per line, `HOP=FILE` or `FILE` (pcap, pcapng, or the pqdoctor proxy's flow log); `hosts` isn't needed with it. Needs pqdoctor 0.6.2 or later |
 | `converge-t0` | first TLS flow | when post-quantum was turned on: RFC 3339, Unix seconds or `+SECS` |
 | `converge-proof`, `converge-jwks` | | instead of (or as well as) the data: a signed proof from `pqdoctor converge prove` and the issuer's `jwks.json`; checked offline, and with `converge` every number is recomputed |
 | `converge-by` | | rule: converged within this long after T₀ (`90s`, `5m`, `1h`) |

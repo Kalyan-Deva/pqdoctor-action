@@ -29,7 +29,7 @@ inputs:
   version:
     description: The pqdoctor version to install from npm.
     required: false
-    default: "0.6.0"
+    default: "0.6.2"
   install:
     description: "npm (default): the prebuilt binary from npm. `release` is accepted as the old name."
     required: false
@@ -55,7 +55,7 @@ inputs:
     required: false
     default: ""
   converge:
-    description: "Convergence gate: the run's data, one per line, HOP=FILE or FILE (pcap, pcapng, or the pqdoctor proxy's flow log). Runs `pqdoctor converge check` with the rules below; fails the job when a hop misses one. `hosts` isn't needed with it. Needs a pqdoctor with `converge` (0.7.0, not released yet)."
+    description: "Convergence gate: the run's data, one per line, HOP=FILE or FILE (pcap, pcapng, or the pqdoctor proxy's flow log). Runs `pqdoctor converge check` with the rules below; fails the job when a hop misses one. `hosts` isn't needed with it. Needs pqdoctor 0.6.2 or later."
     required: false
     default: ""
   converge-t0:

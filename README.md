@@ -48,7 +48,7 @@ jobs:
 | `github-token` | `${{ github.token }}` | the token for the pull request comment |
 | `converge` | | the convergence gate: a run's data, one per line, `HOP=FILE` or `FILE` (pcap, pcapng, or the pqdoctor proxy's flow log); `hosts` isn't needed with it. Needs a pqdoctor with `converge` (0.7.0, not released yet) |
 | `converge-t0` | first TLS flow | when post-quantum was turned on: RFC 3339, Unix seconds or `+SECS` |
-| `converge-proof`, `converge-jwks` | | instead of (or as well as) the data: a signed proof from `pqdoctor converge certify` and the issuer's `jwks.json`; checked offline, and with `converge` every number is recomputed |
+| `converge-proof`, `converge-jwks` | | instead of (or as well as) the data: a signed proof from `pqdoctor converge prove` and the issuer's `jwks.json`; checked offline, and with `converge` every number is recomputed |
 | `converge-by` | | rule: converged within this long after T₀ (`90s`, `5m`, `1h`) |
 | `converge-at`, `converge-weight` | `100`, `connection` | for `converge-by`: the share (50, 99, 100) and the weighting (connection, byte, request) |
 | `converge-max-exposure` | | rule: at most this much classical traffic after T₀ (`0`, `500kB`, `10MB`) |

@@ -63,7 +63,7 @@ inputs:
     required: false
     default: ""
   converge-proof:
-    description: "Instead of the data: a signed convergence proof (`pqdoctor converge certify`), checked offline against `converge-jwks`. With `converge` too, every number is recomputed from the data."
+    description: "Instead of the data: a signed convergence proof (`pqdoctor converge prove`), checked offline against `converge-jwks`. With `converge` too, every number is recomputed from the data."
     required: false
     default: ""
   converge-jwks:
